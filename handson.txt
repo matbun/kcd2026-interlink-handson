@@ -1,0 +1,81 @@
+# Kubernetes Meets HPC: the hands-on, in the order of the slides. Copy the commands from here.
+# On lxplus you are $USER (cscNNN): your namespace, your Kueue queue hpc-$USER and your Slurm user
+# at the HPC site all carry that name. The browser pages go through the ssh -L of your login:
+#   JupyterHub http://localhost:8000    MLflow http://localhost:8001
+
+## 0. Setup (slide "Setting up your environment"; done if you read this)
+#   kubectl's login link: open it in a private browser window and log in as cscNNN (a browser
+#   already logged in to CERN would log you in as that person instead)
+export KUBECONFIG=~/sso-config
+kubectl config set-context --current --namespace=$USER
+kubectl get po
+
+## 1. Offload a single pod
+cd ~/kcd
+cat pod.yaml
+kubectl apply -f pod.yaml
+kubectl get pods -o wide -w
+#   Ctrl-C once hello shows ExitCode:0 on node hpc-vk
+kubectl get workloads
+kubectl logs hello
+kubectl delete pod hello
+
+## 2. Networking: the job reaches MLflow on the cluster; other targets are refused
+cat mlflow.yaml
+kubectl apply -f mlflow.yaml
+kubectl wait --for=condition=complete job/mlflow-demo --timeout=5m
+kubectl logs job/mlflow-demo
+#   then in the browser: http://localhost:8001, experiment "workshop", your run slurm-job-<id>
+cat forward-refused.yaml
+kubectl apply -f forward-refused.yaml
+kubectl wait --for=condition=failed job/forward-refused --timeout=2m
+kubectl get pods -l job-name=forward-refused -o jsonpath='{.items[0].status.message}'; echo
+kubectl delete job mlflow-demo forward-refused
+
+## 3. A notebook at the HPC site through JupyterHub
+kubectl get secret jupyterhub -o jsonpath='{.data.password}' | base64 -d; echo
+#   browser: http://localhost:8000, user $USER (e.g. csc007), that password, Start
+#   in a notebook cell:
+#     !nvidia-smi
+#     !hostname; echo $SLURM_JOB_ID
+#     import mlflow, os
+#     mlflow.set_experiment("workshop")
+#     with mlflow.start_run(run_name="notebook-" + os.environ["USER"]):
+#         mlflow.log_metric("answer", 42)
+kubectl get pods -o wide
+#   stop it: File > Hub Control Panel > Stop My Server
+
+## 4. LLM inference: the AI gateway (LiteLLM) and a model served at the HPC site
+KEY=$(kubectl get secret litellm -o jsonpath='{.data.api-key}' | base64 -d)
+curl -s http://188.184.76.179:4000/v1/chat/completions -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d '{"model": "qwen-hpc", "messages": [{"role": "user", "content": "What is Slurm?"}]}' | python3 -m json.tool
+#   your own model at the site (stop your notebook first)
+cat llm.yaml
+kubectl apply -f llm.yaml
+kubectl get pods -w
+#   Ctrl-C once llm-... is 1/1 Running
+PORT=$((10000 + 10#${USER#csc}))
+kubectl port-forward svc/shadow-llm-$USER $PORT:8080 &
+until curl -sf localhost:$PORT/health; do sleep 2; done
+curl -s localhost:$PORT/v1/chat/completions -H 'Content-Type: application/json' -d '{"messages": [{"role": "user", "content": "What is Kubernetes?"}]}' | python3 -m json.tool
+kill %1; kubectl delete job llm
+
+## 5. Multi-tenancy: your namespace, your quota, your Slurm user
+kubectl get pods -n fry
+kubectl get pods -n kube-system
+kubectl get localqueue
+kubectl describe cohort hpc-$USER-project
+mkdir -p ~/.ssh && kubectl get secret hpc-credentials -o jsonpath='{.data.ssh-privatekey}' | base64 -d > ~/.ssh/kcd-hpc && chmod 600 ~/.ssh/kcd-hpc
+ssh -i ~/.ssh/kcd-hpc -o IdentitiesOnly=yes -p 32222 $USER@188.185.43.169 'whoami; sinfo; squeue --me; sacct -X'
+
+## 6. Gang scheduling: one distributed TrainJob, one Slurm job on 2 nodes
+cat trainjob.yaml
+kubectl apply -f trainjob.yaml
+kubectl get workloads
+kubectl wait --for=condition=Complete trainjob/torch-ddp --timeout=10m
+kubectl get pods -o wide
+kubectl logs -l jobset.sigs.k8s.io/jobset-name=torch-ddp --prefix --tail=-1
+kubectl delete trainjob torch-ddp
+#   5 nodes is more than your quota (4 CPUs): all or nothing, so nothing starts
+sed 's/numNodes: 2/numNodes: 5/' trainjob.yaml | kubectl apply -f -
+kubectl get workloads
+kubectl delete trainjob torch-ddp

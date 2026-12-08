@@ -1,0 +1,28 @@
+apiVersion: v1
+clusters:
+- cluster:
+    certificate-authority-data: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUM2akNDQWRLZ0F3SUJBZ0lCQURBTkJna3Foa2lHOXcwQkFRc0ZBREFWTVJNd0VRWURWUVFERXdwcmRXSmwKY201bGRHVnpNQjRYRFRJMk1USXdNVEUxTlRjMU9Wb1hEVE0yTVRFeU9ERTJNREkxT1Zvd0ZURVRNQkVHQTFVRQpBeE1LYTNWaVpYSnVaWFJsY3pDQ0FTSXdEUVlKS29aSWh2Y05BUUVCQlFBRGdnRVBBRENDQVFvQ2dnRUJBTlNnCnE1Yk11RE9MaS9QeUxsT3VyNlNBSlRoN2hlTk5RK2FkU3p4WFcyaE12OHpxc3VrbGxXQktUcFNYWGNwSkRpM3oKeXExSnJpdENlemd1MEJTNXpsVWhFTDlhbjlTbXRjT1lwTzV0U0lYSFg4cjhiRnYwLzN0bWFLZ3Fqc0lBdnZuMwp5MW9idHg4dXU0eWE2UVpSQ2ZTcFhPWDlzQ2puZ012U0k3eFptejlIQTE1SC9GOXp4R3VkZ3N0Ymx1d0VkNHhlCmh4cWtrVFVXVkVCTTVXdmJEdXRlaTlqRFFGM1ptbnNZYWFpcDhBcDVUMFJ2VXJyZngxZDVWbHdMU3dvb0h3b2wKam1kRGFyVWI5Q01sZ3VVV01LRUowOXZORkluVHQwdFF3endDTGwwdXAySTBlMUROakZJeFN1Z2RFQ0I3TjJFSwptaCs0RFJXZ0lVSWdiMExuZ21zQ0F3RUFBYU5GTUVNd0RnWURWUjBQQVFIL0JBUURBZ0trTUJJR0ExVWRFd0VCCi93UUlNQVlCQWY4Q0FRQXdIUVlEVlIwT0JCWUVGR211anFZYVhXVkxCRkwrV2RzakF1cUVPeFErTUEwR0NTcUcKU0liM0RRRUJDd1VBQTRJQkFRQ25pNXZQYWsrM1h6WE9jcDh6Y3llQ012UWtZMUFZS2ZpQ25KVTQwalBRSGkwNgp4UUVMeWR3S0NaTjA3WVBpRXZtRUdsSzE2bGJiTDlwc0tyMmwyOTdLeXR6WmJ3VFJTY3NEN3RUV2szZ2d3RGJpCnhWcjZkNXBYZWc0bXp5T0xDa1lYcFNvQzNsNUlxK1pZcE9wUFJaaDhqRUg5MkM1LzJ0Wmd1bi9rT2h1Z1kwN3AKSDVVRllNVTZBdGViQ09qT3pLdHhGbTgyOTNLVXZXZWxURDZjSXlIQXY1T09xNnFRZFlBK3BLSmJ3eW0wZE5KOQpYUFdUOFFOTnBYS1pUeWMvbDQycFcwaVVoR1NwaU44V0psMWNTRVg3S3dsWFJabUV3SDlxelJ5N3RoRURnUFZLCm1PRklCMzU1ZnFJeERlMmJzQllWVkZ3Y0NCcjlmVkdZcFd0VjNsczAKLS0tLS1FTkQgQ0VSVElGSUNBVEUtLS0tLQo=
+    server: https://188.184.44.213:6443
+  name: kcd-ws-cluster-k8s
+contexts:
+- context:
+    cluster: kcd-ws-cluster-k8s
+    user: oidc
+  name: kcd-participant
+current-context: kcd-participant
+kind: Config
+users:
+- name: oidc
+  user:
+    exec:
+      apiVersion: client.authentication.k8s.io/v1beta1
+      args:
+      - oidc-login
+      - get-token
+      - --oidc-issuer-url=https://auth.cern.ch/auth/realms/cern
+      - --grant-type=authcode-keyboard
+      - --oidc-client-id=kcd-2026-interlink-ws
+      command: kubectl
+      env: null
+      interactiveMode: IfAvailable
+      provideClusterInfo: false
