@@ -64,6 +64,7 @@ on lxplus needs `export KUBECONFIG=~/kcd/sso-config` again.
 ## The files
 
 - [`pod.yaml`](pod.yaml) (chapter 1, 5): A bare Pod that runs at the Slurm site.
+- [`pod-gpu.yaml`](pod-gpu.yaml) (not in the chapters): A GPU variants of hello pod.
 - [`notebook.yaml`](notebook.yaml) (not in the chapters): JupyterLab at the Slurm site, reached from the cluster.
 - [`mlflow.yaml`](mlflow.yaml) (chapter 2): A job at the Slurm site that logs to the MLflow of the Kubernetes cluster.
 - [`forward-refused.yaml`](forward-refused.yaml) (chapter 2): A reverse forward to a target the site's executor does not allow.
