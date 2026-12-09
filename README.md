@@ -73,6 +73,8 @@ on lxplus needs `export KUBECONFIG=~/kcd/sso-config` again.
 - [`llm.yaml`](llm.yaml) (chapter 4): An LLM served at the Slurm site and reached as an OpenAI API through a Service of the cluster.
 - [`handson.txt`](handson.txt): every command below, in the order of the slides; [`demo.sh`](demo.sh) runs them one at a time.
 
+- [`jupyterhub-values.yaml`](jupyterhub-values.yaml): the room's JupyterHub (its Helm values): the login, and under `singleuser` the notebook pod it starts in your namespace with your queue, the tunnel annotations and one GPU.
+
 
 ## 1. Offload a single pod
 

@@ -1,0 +1,117 @@
+# JupyterHub (chart jupyterhub 4.4.5, JupyterHub 5.5.5) whose notebooks run at the Slurm site:
+# each user's server is a Pod in the user's own namespace with the queue hpc-<user>, so Kueue admits
+# it and kueue-offload runs it as a Slurm job, as any participant's Pod. The hub reaches the
+# notebook through the Pod's shadow Service (a unix socket at the site, tunnelled by ssh), and the
+# notebook reaches the hub's API back through the reverse tunnel (AllowedTargets in
+# ../kueue-offload/site-hpc/executor/executor.tpl.yaml). Users log in with their account (cscNNN)
+# and the password in Secret jupyterhub of their namespace, which only they can read
+# (../../participants.sh hub). People reach it on port 80 of the front IP (../front/front.yaml).
+#
+#   kubectl apply -f k8s/jupyterhub/rbac.yaml
+#   ./participants.sh hub          # the passwords (KUBECONFIG=$PWD/config-k8s)
+#   helm upgrade --install jupyterhub jupyterhub --repo https://hub.jupyter.org/helm-chart/ \
+#     --version 4.4.5 -n jupyterhub -f k8s/jupyterhub/values.yaml
+hub:
+  # The cluster has no StorageClass: the hub keeps its state in memory (a restart forgets who runs
+  # a server; their pods are replaced at their next start)
+  db: {type: sqlite-memory}
+  networkPolicy: {enabled: false}
+  extraVolumes:
+  - {name: passwords, secret: {secretName: hub-passwords}}
+  extraVolumeMounts:
+  - {name: passwords, mountPath: /etc/kcd, readOnly: true}
+  extraConfig:
+    kcd.py: |
+      import hmac, json
+      from jupyterhub.auth import Authenticator
+
+      class NamespacePasswordAuthenticator(Authenticator):
+          """cscNNN and the password of Secret jupyterhub in namespace cscNNN"""
+          async def authenticate(self, handler, data):
+              with open("/etc/kcd/passwords.json") as f:
+                  passwords = json.load(f)
+              user = (data.get("username") or "").strip()
+              expected = passwords.get(user)
+              if expected and hmac.compare_digest(expected, data.get("password") or ""):
+                  return user
+              return None
+
+      c.JupyterHub.authenticator_class = NamespacePasswordAuthenticator
+      c.Authenticator.allow_all = True
+
+      from kubespawner import KubeSpawner
+
+      class OffloadSpawner(KubeSpawner):
+          """A Pod that runs at the site has no Pod IP: running and ready is enough, the hub
+          connects to its shadow Service (pod_connect_ip)"""
+          def is_pod_running(self, pod):
+              return (
+                  pod is not None
+                  and pod["status"].get("phase") == "Running"
+                  and "deletionTimestamp" not in pod["metadata"]
+                  and all(cs.get("ready") for cs in pod["status"].get("containerStatuses") or [{}])
+              )
+
+      c.JupyterHub.spawner_class = OffloadSpawner
+
+      # The server runs in the user's namespace, where Kueue and the user's executor are
+      c.KubeSpawner.enable_user_namespaces = True
+      c.KubeSpawner.user_namespace_template = "{username}"
+      c.KubeSpawner.pod_name_template = "jupyter-{username}"
+      # The hub and its proxy reach the notebook through its shadow Service, the notebook reaches
+      # the hub's API through the reverse tunnel under the same name
+      c.KubeSpawner.pod_connect_ip = "shadow-jupyter-{username}-{username}.{username}.svc.cluster.local"
+      c.JupyterHub.hub_connect_url = "http://hub.jupyterhub.svc.cluster.local:8081"
+      # Kueue queues the Pod, Slurm starts the job, the tunnel opens: allow for a busy room
+      c.KubeSpawner.start_timeout = 600
+      c.KubeSpawner.http_timeout = 300
+proxy:
+  service: {type: ClusterIP}
+  chp:
+    networkPolicy: {enabled: false}
+    resources:
+      requests: {cpu: 100m, memory: 128Mi}
+singleuser:
+  image:
+    name: registry.cern.ch/interlink/kcd-workshop
+    tag: "0.1"
+  # Jupyter listens on a unix socket only the user can open, in the job's socket directory at the
+  # site; the shadow Service's port 8888 forwards to it (interlink.eu/shadow-socket-ports)
+  cmd:
+  - bash
+  - -c
+  - cd "$HOME" && exec jupyterhub-singleuser --ServerApp.sock="$INTERLINK_SOCKET_DIR/fwd-8888.sock" --ServerApp.root_dir="$HOME"
+  extraLabels:
+    kueue.x-k8s.io/queue-name: "hpc-{username}"
+    # Kueue's limit: past it the notebook stops (the idle culler stops it after an hour without use)
+    kueue.x-k8s.io/max-exec-time-seconds: "7200"
+  extraAnnotations:
+    interlink.eu/shadow-socket-ports: "8888"
+    interlink.eu/reverse-forwards: "hub.jupyterhub.svc.cluster.local:8081 mlflow.mlflow.svc.cluster.local:5000"
+  extraEnv:
+    MLFLOW_TRACKING_URI: "http://mlflow.mlflow.svc.cluster.local:5000"
+    GIT_PYTHON_REFRESH: quiet
+  cpu: {guarantee: 1}
+  memory: {guarantee: 1G, limit: 1G}
+  extraResource:
+    guarantees: {nvidia.com/gpu: "1"}
+    limits: {nvidia.com/gpu: "1"}
+  storage: {type: none}
+  # The namespaces run pod security baseline: no NET_ADMIN init container
+  cloudMetadata: {blockWithIptables: false}
+  networkPolicy: {enabled: false}
+  startTimeout: 600
+  defaultUrl: /lab
+scheduling:
+  userScheduler: {enabled: false}
+  userPlaceholder: {enabled: false}
+  podPriority: {enabled: false}
+  userPods: {nodeAffinity: {matchNodePurpose: ignore}}
+  corePods: {nodeAffinity: {matchNodePurpose: ignore}}
+prePuller:
+  hook: {enabled: false}
+  continuous: {enabled: false}
+cull:
+  enabled: true
+  timeout: 3600
+  every: 300
