@@ -22,6 +22,8 @@ users:
       - --oidc-issuer-url=https://auth.cern.ch/auth/realms/cern
       - --grant-type=authcode-keyboard
       - --oidc-client-id=kcd-2026-interlink-ws
+      - --oidc-extra-scope=offline_access
+      - --token-cache-dir=~/.kube/cache/oidc-login
       command: kubectl
       env: null
       interactiveMode: IfAvailable

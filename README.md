@@ -37,7 +37,24 @@ site is simulated: a Slurm cluster on Kubernetes VMs, with fake GPUs.
    kubectl get po
    ```
 
-4. `~/kcd/demo.sh 1` runs chapter 1 one command at a time (Enter runs, `s` skips, `q` quits), or
+4. Open your HPC terminal, and keep it open all along: every job of the hands-on shows up there.
+   First the key of your Slurm user, from your namespace:
+
+   ```bash
+   mkdir -p ~/.ssh && kubectl get secret hpc-credentials -o jsonpath='{.data.ssh-privatekey}' | base64 -d > ~/.ssh/kcd-hpc && chmod 600 ~/.ssh/kcd-hpc
+   ```
+
+   Then, in a second terminal: lxplus, the HPC site's login node (answer `yes` to its host key
+   the first time), its 7 compute nodes with 8 (fake) GPUs each, and your jobs every 2 s:
+
+   ```bash
+   ssh cscNNN@lxplus.cern.ch
+   ssh -i ~/.ssh/kcd-hpc -o IdentitiesOnly=yes -p 32222 $USER@188.185.43.169
+   sinfo -N -p batch -o "%N %c %m %G %T"
+   watch -n 2 squeue --me
+   ```
+
+5. `~/kcd/demo.sh 1` runs chapter 1 one command at a time (Enter runs, `s` skips, `q` quits), or
    copy the commands from below.
 
 If `kubectl auth whoami` shows someone else: `kubectl oidc-login clean`, then the link again in a
@@ -47,7 +64,7 @@ on lxplus needs `export KUBECONFIG=~/kcd/sso-config` again.
 
 ## The files
 
-- [`pod.yaml`](pod.yaml) (chapter 1): A bare Pod that runs at the Slurm site.
+- [`pod.yaml`](pod.yaml) (chapter 1, 5): A bare Pod that runs at the Slurm site.
 - [`notebook.yaml`](notebook.yaml) (not in the chapters): JupyterLab at the Slurm site, reached from the cluster.
 - [`mlflow.yaml`](mlflow.yaml) (chapter 2): A job at the Slurm site that logs to the MLflow of the Kubernetes cluster.
 - [`forward-refused.yaml`](forward-refused.yaml) (chapter 2): A reverse forward to a target the site's executor does not allow.
@@ -66,7 +83,7 @@ kubectl apply -f pod.yaml
 kubectl get pods -o wide -w
 ```
 
-Ctrl-C once hello shows ExitCode:0 on node hpc-vk
+Ctrl-C once hello shows ExitCode:0 on node hpc-vk; meanwhile your HPC terminal shows its Slurm job running (ST R) for 45 s
 
 ```bash
 kubectl get workloads
@@ -149,7 +166,24 @@ kill %1; kubectl delete job llm
 
 ## 5. Multi-tenancy: your namespace, your quota, your Slurm user
 
+Inside kueue-offload (slide "Inside kueue-offload"): your executor is a pod of your namespace, with three containers (the executor, interLink's API server, the Slurm plugin) and your key
+
 ```bash
+kubectl get pods
+kubectl apply -f pod.yaml
+kubectl get workloads -w -o custom-columns='NAME:.metadata.name,CHECK:.status.admissionChecks[0].state,MESSAGE:.status.admissionChecks[0].message'
+```
+
+Ctrl-C once the message says completed. CHECK Pending: Slurm's start estimate, then the job queued (your HPC terminal shows it); Ready: the job started, so Kueue admits the Workload and the pod runs
+
+```bash
+kubectl get offloadrequests
+```
+
+the request the controller wrote for your executor, with the Slurm job id it got back
+
+```bash
+kubectl delete pod hello
 kubectl get pods -n fry
 kubectl get pods -n kube-system
 kubectl get localqueue

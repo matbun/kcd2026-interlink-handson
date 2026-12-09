@@ -3,7 +3,7 @@
 # at the HPC site all carry that name. The browser pages go through the ssh -L of your login:
 #   JupyterHub http://localhost:8000    MLflow http://localhost:8001
 
-## 0. Setup (slide "Setting up your environment"; done if you read this)
+## 0. Setup (slides "Setting up your environment" and "Your HPC terminal"; done if you read this, except your HPC terminal at the end)
 #   The files of github.com/matbun/kcd2026-interlink-handson into ~/kcd, your account in the
 #   examples' queue (hpc-cscNNN becomes hpc-$USER)
 git clone https://github.com/matbun/kcd2026-interlink-handson ~/kcd
@@ -13,13 +13,22 @@ sed -i "s/cscNNN/$USER/g" ~/kcd/*.yaml
 export KUBECONFIG=~/kcd/sso-config
 kubectl config set-context --current --namespace=$USER
 kubectl get po
+#   Your HPC terminal (slide "Your HPC terminal"): the key of your Slurm user, from your namespace
+mkdir -p ~/.ssh && kubectl get secret hpc-credentials -o jsonpath='{.data.ssh-privatekey}' | base64 -d > ~/.ssh/kcd-hpc && chmod 600 ~/.ssh/kcd-hpc
+#   Then, in a second terminal kept open all along (every job of the hands-on shows up there;
+#   answer yes to the host key the first time): lxplus, the HPC site's login node, its 7 compute
+#   nodes with 8 (fake) GPUs each, then your jobs every 2 s
+#   > ssh cscNNN@lxplus.cern.ch
+#   > ssh -i ~/.ssh/kcd-hpc -o IdentitiesOnly=yes -p 32222 $USER@188.185.43.169
+#   > sinfo -N -p batch -o "%N %c %m %G %T"
+#   > watch -n 2 squeue --me
 
 ## 1. Offload a single pod
 cd ~/kcd
 cat pod.yaml
 kubectl apply -f pod.yaml
 kubectl get pods -o wide -w
-#   Ctrl-C once hello shows ExitCode:0 on node hpc-vk
+#   Ctrl-C once hello shows ExitCode:0 on node hpc-vk; meanwhile your HPC terminal shows its Slurm job running (ST R) for 45 s
 kubectl get workloads
 kubectl logs hello
 kubectl delete pod hello
@@ -64,6 +73,14 @@ curl -s localhost:$PORT/v1/chat/completions -H 'Content-Type: application/json' 
 kill %1; kubectl delete job llm
 
 ## 5. Multi-tenancy: your namespace, your quota, your Slurm user
+#   Inside kueue-offload (slide "Inside kueue-offload"): your executor is a pod of your namespace, with three containers (the executor, interLink's API server, the Slurm plugin) and your key
+kubectl get pods
+kubectl apply -f pod.yaml
+kubectl get workloads -w -o custom-columns='NAME:.metadata.name,CHECK:.status.admissionChecks[0].state,MESSAGE:.status.admissionChecks[0].message'
+#   Ctrl-C once the message says completed. CHECK Pending: Slurm's start estimate, then the job queued (your HPC terminal shows it); Ready: the job started, so Kueue admits the Workload and the pod runs
+kubectl get offloadrequests
+#   the request the controller wrote for your executor, with the Slurm job id it got back
+kubectl delete pod hello
 kubectl get pods -n fry
 kubectl get pods -n kube-system
 kubectl get localqueue
