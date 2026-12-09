@@ -23,6 +23,5 @@ spec:
       print("hello from", socket.gethostname(), "slurm job", os.environ.get("SLURM_JOB_ID"), "user", os.environ.get("USER"))
       time.sleep(45)
     resources:
-      # Slurm gives the job what the limit says (1G without one); the pod uses 34 MB
       requests: {cpu: "1", memory: 256Mi}
       limits: {memory: 256Mi}
