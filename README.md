@@ -184,7 +184,13 @@ the request the controller wrote for your executor, with the Slurm job id it got
 
 ```bash
 kubectl delete pod hello
+```
+
+The shared namespaces (fry: the gateway's model; jupyterhub, litellm, mlflow...) you can read but not change; kube-system not even read
+
+```bash
 kubectl get pods -n fry
+kubectl run probe -n fry --image=busybox --dry-run=server
 kubectl get pods -n kube-system
 kubectl get localqueue
 kubectl describe cohort hpc-$USER-project
