@@ -1,0 +1,26 @@
+# A bare Pod that runs at the Slurm site: the queue name is all it takes. Kueue holds the Pod
+# (a scheduling gate) until the Slurm job started, then the Pod shows that job on node hpc-vk.
+#
+#   kubectl apply -f pod.yaml
+#   kubectl get pod hello -o wide
+#   kubectl logs hello
+apiVersion: v1
+kind: Pod
+metadata:
+  name: hello
+  labels: {kueue.x-k8s.io/queue-name: hpc-cscNNN}
+  annotations: {interlink.eu/time-limit: "00:05:00"}
+spec:
+  restartPolicy: Never
+  containers:
+  - name: main
+    image: registry.cern.ch/docker.io/library/python:3.11-slim
+    command: ["python3", "-u", "-c"]
+    args:
+    - |
+      import os, socket
+      print("hello from", socket.gethostname(), "slurm job", os.environ.get("SLURM_JOB_ID"), "user", os.environ.get("USER"))
+    resources:
+      # Slurm gives the job what the limit says (1G without one); the pod uses 34 MB
+      requests: {cpu: "1", memory: 256Mi}
+      limits: {memory: 256Mi}

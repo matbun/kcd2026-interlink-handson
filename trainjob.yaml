@@ -1,0 +1,60 @@
+# Distributed PyTorch training with Kubeflow Trainer, run at the Slurm site: a TrainJob on 2 nodes
+# becomes ONE Slurm job with --nodes=2 (a "gang": all nodes start together or not at all), and the
+# site's torchrun launcher starts one rank per node inside that allocation.
+#
+# What makes it run at the site is the queue name and the runtime torch-distributed-hpc
+# (k8s/kueue-offload/site-hpc/extra/runtimes.yaml). The nodes have no real GPU: the ranks train on
+# CPU, and the one GPU each asks for is what Slurm accounts.
+# No reverse tunnel here: kueue-offload refuses interlink.eu/reverse-forwards on a multi-node job
+# with a launcher, because only the first node of the job would have the tunnel. A job on one node
+# can log to MLflow (mlflow.yaml).
+#
+#   kubectl apply -f trainjob.yaml
+#   kubectl get trainjob,workloads
+#   kubectl get pods -o wide                   # two pods on node hpc-vk, one per rank
+#   kubectl logs -l jobset.sigs.k8s.io/jobset-name=torch-ddp --prefix --tail=-1
+apiVersion: trainer.kubeflow.org/v1alpha1
+kind: TrainJob
+metadata:
+  name: torch-ddp
+  labels: {kueue.x-k8s.io/queue-name: hpc-cscNNN}
+  annotations:
+    interlink.eu/time-limit: "00:15:00"
+spec:
+  runtimeRef:
+    name: torch-distributed-hpc
+  trainer:
+    numNodes: 2
+    resourcesPerNode:
+      requests: {cpu: "1", memory: 1Gi, nvidia.com/gpu: 1}
+      limits: {nvidia.com/gpu: 1}
+    command:
+    - python
+    - -u
+    - -c
+    - |
+      import os, socket
+      import torch, torch.distributed as dist, torch.nn as nn
+      from torch.nn.parallel import DistributedDataParallel as DDP
+
+      # torchrun set RANK, WORLD_SIZE and the address of rank 0; gloo is torch's CPU backend
+      dist.init_process_group(backend="gloo")
+      rank, world = dist.get_rank(), dist.get_world_size()
+      print(f"rank {rank} of {world} on {socket.gethostname()}, slurm job {os.environ.get('SLURM_JOB_ID')}", flush=True)
+
+      torch.manual_seed(0)                      # the same initial weights on every rank
+      model = DDP(nn.Linear(10, 1))
+      opt = torch.optim.SGD(model.parameters(), lr=0.05)
+      data = torch.Generator().manual_seed(100 + rank)   # each rank its own data
+
+      for step in range(30):
+          x = torch.randn(64, 10, generator=data)
+          y = x.sum(dim=1, keepdim=True)
+          loss = ((model(x) - y) ** 2).mean()
+          opt.zero_grad(); loss.backward(); opt.step()   # DDP averages the gradients of all ranks
+          if rank == 0 and step % 5 == 0:
+              print(f"step {step} loss {loss.item():.4f}", flush=True)
+
+      # Every rank ends with the same weights: that is what distributed training means
+      print(f"rank {rank} done, weight sum {model.module.weight.sum().item():.6f}", flush=True)
+      dist.destroy_process_group()

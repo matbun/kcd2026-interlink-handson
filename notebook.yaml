@@ -1,0 +1,45 @@
+# JupyterLab at the Slurm site, reached from the cluster. Jupyter listens on a unix socket only its
+# user can open, in the job's socket directory on the compute node; kueue-offload starts a small
+# "shadow" pod on the cluster that forwards port 8888 of a Service to that socket over ssh (login
+# node, then the compute node's own sshd). Nothing listens on a TCP port at the site.
+# The notebook has no token: only pods of its own namespace can reach the Service (NetworkPolicy
+# kueue-offload-shadow-ingress), and you reach it with a port-forward, which your own access to
+# the namespace allows.
+#
+#   kubectl apply -f notebook.yaml
+#   kubectl get workloads                      # "job N running on <node>"
+#   kubectl get svc -l interlink.eu/shadow-of  # the Service of the notebook
+#   kubectl port-forward svc/<that service> 8888:8888   # then http://localhost:8888/lab
+#   kubectl delete job notebook                # stops it: the Slurm job is cancelled
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: notebook
+  # Kueue's limit, not interlink.eu/time-limit: past it Kueue deactivates the Workload and the
+  # notebook stays stopped
+  labels: {kueue.x-k8s.io/queue-name: hpc-cscNNN, kueue.x-k8s.io/max-exec-time-seconds: "1800"}
+  annotations:
+    # Port 8888 of the pod is a unix socket at the site, not a TCP port
+    interlink.eu/shadow-socket-ports: "8888"
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: notebook
+        image: registry.cern.ch/interlink/kcd-workshop:0.1
+        command: ["bash", "-c"]
+        args:
+        - |
+          # The user's home at the site is shared by its nodes: notebooks saved there stay
+          cd "$HOME"
+          exec jupyter lab \
+            --ServerApp.sock="$INTERLINK_SOCKET_DIR/fwd-8888.sock" \
+            --ServerApp.root_dir="$HOME" \
+            --ServerApp.token="" --ServerApp.password="" \
+            --ServerApp.allow_remote_access=True
+        ports: [{name: http, containerPort: 8888}]
+        resources:
+          requests: {cpu: "1", memory: 1Gi, nvidia.com/gpu: "1"}
+          limits: {nvidia.com/gpu: "1"}

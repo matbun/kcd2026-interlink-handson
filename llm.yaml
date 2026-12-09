@@ -1,0 +1,42 @@
+# An LLM served at the Slurm site and reached as an OpenAI API through a Service of the cluster:
+# llama.cpp on the job's CPU, with SmolLM2 135M (145 MB) that every job finds in the project's
+# folder (/project/kcd/models, ../../hpc/models.sh), so nothing is downloaded. A small model in a
+# small job (512Mi), so that a room of notebooks and models fits the site. Kueue stops it after an
+# hour; deleting the Job stops it before. On a shared machine such as lxplus, forward a port of
+# your own (PORT below) rather than 8080.
+#
+#   kubectl apply -f llm.yaml
+#   kubectl get pods -w                         # llm-... Running on node hpc-vk
+#   PORT=$((10000 + 10#${USER#csc}))
+#   kubectl port-forward svc/shadow-llm-cscNNN $PORT:8080 &
+#   curl -s localhost:$PORT/v1/chat/completions -H 'Content-Type: application/json' \
+#     -d '{"messages": [{"role": "user", "content": "What is Kubernetes?"}]}' | python3 -m json.tool
+#   kill %1; kubectl delete job llm             # the Slurm job is cancelled
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: llm
+  labels: {kueue.x-k8s.io/queue-name: hpc-cscNNN, kueue.x-k8s.io/max-exec-time-seconds: "3600"}
+  annotations:
+    # Port 8080 of the pod is a unix socket at the site, not a TCP port
+    interlink.eu/shadow-socket-ports: "8080"
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: llm
+        image: ghcr.io/ggml-org/llama.cpp:server-v1.1.1
+        command: [sh, -c]
+        args:
+        - |
+          # The server finds its libraries from its own directory, as under Docker's WORKDIR
+          cd /app
+          exec ./llama-server --model /project/kcd/models/smollm2-135m-instruct-q8_0.gguf \
+            --alias smollm2-135m --host "$INTERLINK_SOCKET_DIR/fwd-8080.sock" \
+            --threads 1 --ctx-size 2048 --parallel 2 --n-predict 200
+        ports: [{name: http, containerPort: 8080}]
+        resources:
+          requests: {cpu: "1", memory: 512Mi, nvidia.com/gpu: "1"}
+          limits: {memory: 512Mi, nvidia.com/gpu: "1"}

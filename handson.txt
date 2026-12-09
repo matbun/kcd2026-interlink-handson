@@ -4,9 +4,13 @@
 #   JupyterHub http://localhost:8000    MLflow http://localhost:8001
 
 ## 0. Setup (slide "Setting up your environment"; done if you read this)
+#   The files of github.com/matbun/kcd2026-interlink-handson into ~/kcd, your account in the
+#   examples' queue (hpc-cscNNN becomes hpc-$USER)
+git clone https://github.com/matbun/kcd2026-interlink-handson ~/kcd
+sed -i "s/cscNNN/$USER/g" ~/kcd/*.yaml
 #   kubectl's login link: open it in a private browser window and log in as cscNNN (a browser
 #   already logged in to CERN would log you in as that person instead)
-export KUBECONFIG=~/sso-config
+export KUBECONFIG=~/kcd/sso-config
 kubectl config set-context --current --namespace=$USER
 kubectl get po
 

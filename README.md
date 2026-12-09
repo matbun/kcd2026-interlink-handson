@@ -1,6 +1,7 @@
 # Kubernetes Meets HPC: the hands-on
 
-KCD Suisse Romande 2026, 9 December. Every command of the slides, to copy from here.
+KCD Suisse Romande 2026, 9 December. The slides: [slides.pdf](slides.pdf). Every command of the
+slides is below, to copy from here; the files they use are in this repo.
 
 You get a CERN temporary account `cscNNN`. On lxplus, `$USER` is that account, and your namespace,
 your Kueue queue `hpc-cscNNN` and your Slurm user at the HPC site all carry that name. The HPC
@@ -15,33 +16,44 @@ site is simulated: a Slurm cluster on Kubernetes VMs, with fake GPUs.
    ssh -L 8000:188.184.76.179:80 -L 8001:188.184.76.179:5000 cscNNN@lxplus.cern.ch
    ```
 
-2. Download the kubeconfig ([`sso-config`](sso-config) in this repo: a cluster and a CERN SSO
-   login, no credentials):
+2. Get the files: this repo into `~/kcd`, then your account into the examples, so that their
+   queue `hpc-cscNNN` becomes yours:
 
    ```bash
-   curl -o ~/sso-config https://raw.githubusercontent.com/matbun/kcd2026-interlink-handson/main/sso-config
+   git clone https://github.com/matbun/kcd2026-interlink-handson ~/kcd
+   sed -i "s/cscNNN/$USER/g" ~/kcd/*.yaml
    ```
 
-3. Log in with CERN SSO. `kubectl auth whoami` prints a link: open it **in a private browser
+3. Log in with CERN SSO ([`sso-config`](sso-config) is the kubeconfig: a cluster and a CERN SSO
+   login, no credentials). `kubectl auth whoami` prints a link: open it **in a private browser
    window**, log in as `cscNNN`, and paste the code back. It should print `sub:cscNNN`.
 
    ```bash
-   export KUBECONFIG=~/sso-config
+   export KUBECONFIG=~/kcd/sso-config
    kubectl oidc-login clean
    kubectl auth whoami
    kubectl config set-context --current --namespace=$USER
    kubectl get po
    ```
 
-4. Get your files: the examples, with your own queue already in them, this cheat sheet
-   (`handson.txt`) and `demo.sh`, which runs the steps one at a time (`~/kcd/demo.sh 1`).
-
-   ```bash
-   kubectl get cm examples -o jsonpath={.data.get} | bash
-   ```
+4. `~/kcd/demo.sh 1` runs chapter 1 one command at a time (Enter runs, `s` skips, `q` quits), or
+   copy the commands from below.
 
 If `kubectl auth whoami` shows someone else: `kubectl oidc-login clean`, then the link again in a
-private window. If kubectl asks to log in again later, it is the same browser step.
+private window. If kubectl asks to log in again later, it is the same browser step. A new terminal
+on lxplus needs `export KUBECONFIG=~/kcd/sso-config` again.
+
+
+## The files
+
+- [`pod.yaml`](pod.yaml) (chapter 1): A bare Pod that runs at the Slurm site.
+- [`notebook.yaml`](notebook.yaml) (not in the chapters): JupyterLab at the Slurm site, reached from the cluster.
+- [`mlflow.yaml`](mlflow.yaml) (chapter 2): A job at the Slurm site that logs to the MLflow of the Kubernetes cluster.
+- [`forward-refused.yaml`](forward-refused.yaml) (chapter 2): A reverse forward to a target the site's executor does not allow.
+- [`trainjob.yaml`](trainjob.yaml) (chapter 6): Distributed PyTorch training with Kubeflow Trainer, run at the Slurm site.
+- [`trainjob-mlflow.yaml`](trainjob-mlflow.yaml) (not in the chapters): A Kubeflow Trainer job on ONE node of the Slurm site that logs its loss to the cluster's MLflow through the reverse tunnel.
+- [`llm.yaml`](llm.yaml) (chapter 4): An LLM served at the Slurm site and reached as an OpenAI API through a Service of the cluster.
+- [`handson.txt`](handson.txt): every command below, in the order of the slides; [`demo.sh`](demo.sh) runs them one at a time.
 
 
 ## 1. Offload a single pod

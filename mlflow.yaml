@@ -1,0 +1,49 @@
+# A job at the Slurm site that logs to the MLflow of the Kubernetes cluster. The compute node
+# cannot reach the cluster's Services; the annotation interlink.eu/reverse-forwards asks
+# kueue-offload for a tunnel back: the Service's name and port then answer inside the job as they
+# do inside the cluster, so the same MLFLOW_TRACKING_URI works in both places. The tunnel is opened
+# from the cluster (ssh -R through the job's shadow pod); only the targets the site's executor
+# allows may be asked for (k8s/kueue-offload/site-hpc/executor/executor.tpl.yaml, AllowedTargets).
+#
+#   kubectl apply -f mlflow.yaml
+#   kubectl logs -f job/mlflow-demo
+#   kubectl -n mlflow port-forward svc/mlflow 5000:5000    # the run in the UI, experiment "workshop"
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mlflow-demo
+  labels: {kueue.x-k8s.io/queue-name: hpc-cscNNN}
+  annotations:
+    interlink.eu/time-limit: "00:10:00"
+    interlink.eu/reverse-forwards: "mlflow.mlflow.svc.cluster.local:5000"
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: main
+        image: registry.cern.ch/interlink/kcd-workshop:0.1
+        env:
+        - {name: MLFLOW_TRACKING_URI, value: "http://mlflow.mlflow.svc.cluster.local:5000"}
+        # The image has no git, which MLflow looks for to tag the run with a commit
+        - {name: GIT_PYTHON_REFRESH, value: quiet}
+        command: [python, -u, -c]
+        args:
+        - |
+          import os, socket, mlflow
+          print("node", socket.gethostname(), "slurm job", os.environ.get("SLURM_JOB_ID"))
+          mlflow.set_experiment("workshop")
+          with mlflow.start_run(run_name="slurm-job-" + os.environ.get("SLURM_JOB_ID", "none")) as run:
+              mlflow.log_param("node", socket.gethostname())
+              mlflow.log_param("slurm_job_id", os.environ.get("SLURM_JOB_ID"))
+              for step in range(5):
+                  mlflow.log_metric("loss", 1.0 / (step + 1), step=step)
+              with open("hello.txt", "w") as f:
+                  f.write("written at the Slurm site by job " + os.environ.get("SLURM_JOB_ID", "none") + "\n")
+              mlflow.log_artifact("hello.txt")
+              print("logged run", run.info.run_id, "to", mlflow.get_tracking_uri())
+        resources:
+          # Slurm gives the job what the limit says (1G without one); the job uses 214 MB
+          requests: {cpu: "1", memory: 512Mi}
+          limits: {memory: 512Mi}

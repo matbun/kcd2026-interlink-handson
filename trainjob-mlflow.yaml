@@ -1,0 +1,53 @@
+# A Kubeflow Trainer job on ONE node of the Slurm site that logs its loss to the cluster's MLflow
+# through the reverse tunnel: trainjob.yaml and mlflow.yaml together. One node, because only the
+# first node of a job has the tunnel (kueue-offload refuses the annotation on a multi-node
+# TrainJob).
+#
+#   kubectl apply -f trainjob-mlflow.yaml
+#   kubectl logs -l jobset.sigs.k8s.io/jobset-name=torch-mlflow --tail=-1
+#   kubectl -n mlflow port-forward svc/mlflow 5000:5000    # the run, in experiment "workshop"
+apiVersion: trainer.kubeflow.org/v1alpha1
+kind: TrainJob
+metadata:
+  name: torch-mlflow
+  labels: {kueue.x-k8s.io/queue-name: hpc-cscNNN}
+  annotations:
+    interlink.eu/time-limit: "00:15:00"
+    interlink.eu/reverse-forwards: "mlflow.mlflow.svc.cluster.local:5000"
+spec:
+  runtimeRef:
+    name: torch-distributed-hpc
+  trainer:
+    numNodes: 1
+    resourcesPerNode:
+      requests: {cpu: "1", memory: 1Gi, nvidia.com/gpu: 1}
+      limits: {nvidia.com/gpu: 1}
+    env:
+    - {name: MLFLOW_TRACKING_URI, value: "http://mlflow.mlflow.svc.cluster.local:5000"}
+    # The image has no git, which MLflow looks for to tag the run with a commit
+    - {name: GIT_PYTHON_REFRESH, value: quiet}
+    command:
+    - python
+    - -u
+    - -c
+    - |
+      import os, socket
+      import mlflow, torch, torch.nn as nn
+
+      print(f"training on {socket.gethostname()}, slurm job {os.environ.get('SLURM_JOB_ID')}", flush=True)
+      torch.manual_seed(0)
+      model = nn.Linear(10, 1)
+      opt = torch.optim.SGD(model.parameters(), lr=0.05)
+
+      mlflow.set_experiment("workshop")
+      with mlflow.start_run(run_name="trainjob-" + os.environ.get("SLURM_JOB_ID", "none")) as run:
+          mlflow.log_params({"node": socket.gethostname(), "lr": 0.05})
+          for step in range(30):
+              x = torch.randn(64, 10)
+              y = x.sum(dim=1, keepdim=True)
+              loss = ((model(x) - y) ** 2).mean()
+              opt.zero_grad(); loss.backward(); opt.step()
+              mlflow.log_metric("loss", loss.item(), step=step)
+              if step % 5 == 0:
+                  print(f"step {step} loss {loss.item():.4f}", flush=True)
+          print("logged run", run.info.run_id, flush=True)

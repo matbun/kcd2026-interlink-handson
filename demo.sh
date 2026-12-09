@@ -7,8 +7,8 @@
 #   ./demo.sh          every chapter
 #   ./demo.sh 4        chapter 4 only (0 is the setup)
 #
-# With KUBECONFIG set (export KUBECONFIG=~/sso-config) and the files in ~/kcd
-# (kubectl get cm examples -o jsonpath={.data.get} | bash).
+# With KUBECONFIG set (export KUBECONFIG=~/kcd/sso-config) and the files in ~/kcd (the setup of
+# handson.txt: git clone of the hands-on's repo).
 txt=${HANDSON:-$(cd "$(dirname "$0")" && pwd)/handson.txt}
 chapter=${1:-}
 [ -f "$txt" ] || { echo "no $txt"; exit 1; }
