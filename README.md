@@ -1,7 +1,8 @@
 # Kubernetes Meets HPC: the hands-on
 
-KCD Suisse Romande 2026, 9 December. The slides: [slides.pdf](slides.pdf). Every command of the
-slides is below, to copy from here; the files they use are in this repo.
+KCD Suisse Romande 2026, 9 December. The slides: [on Google Drive](https://drive.google.com/file/d/1zlD6nLMiqOu3tpZoRN3zDj7T4MwuFkFH/view), the live deck, and
+[slides.pdf](slides.pdf), a copy. Every command of the slides is below, to copy from here; the
+files they use are in this repo.
 
 You get a CERN temporary account `cscNNN`. On lxplus, `$USER` is that account, and your namespace,
 your Kueue queue `hpc-cscNNN` and your Slurm user at the HPC site all carry that name. The HPC
